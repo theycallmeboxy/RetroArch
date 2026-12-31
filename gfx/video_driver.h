@@ -3965,6 +3965,13 @@ void video_shader_driver_set_parameter(struct video_shader *live_shader,
 
 float video_driver_get_refresh_rate(void);
 
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+/* Panel refresh rate matching (SPRUCE_PANEL_REFRESH_DIR), in video_driver.c. */
+void video_panel_refresh_match(settings_t *settings, float core_fps);
+void video_panel_refresh_restore(settings_t *settings);
+float video_panel_refresh_user_rate(const float *setting, float value);
+#endif
+
 /* The frame rate the core declared, 0 before one did */
 float video_driver_get_core_hz(void);
 

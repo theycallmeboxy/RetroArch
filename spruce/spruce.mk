@@ -8,7 +8,8 @@
 # With none of these set, the build is stock RetroArch.
 # Run "make clean" when changing them: objects are not rebuilt by themselves.
 
-SPRUCE_COMMON := IGM IGM_FILTER_BYPASS PORTRAIT_ROTATION SYSFS_RUMBLE SDL_TOUCH
+SPRUCE_COMMON := IGM IGM_FILTER_BYPASS PORTRAIT_ROTATION SYSFS_RUMBLE SDL_TOUCH \
+                 PANEL_REFRESH
 SPRUCE_RK3566 := IGM NO_RESTART DRM_MODE_FALLBACK NO_BRIGHTNESS \
                  NO_MENU_SEARCH BLANK_CHECKERBOARD TMP_PATHS \
                  NO_PIPEWIRE_CAMERA

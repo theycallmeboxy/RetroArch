@@ -32,6 +32,11 @@
 #include <memalign.h>
 #include <retro_timers.h>
 #include <time/rtime.h>
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdio.h>
+#endif
 
 #ifdef HAVE_CONFIG_H
 #include "../config.h"
@@ -5517,6 +5522,146 @@ bool video_display_server_set_refresh_rate(float hz)
             hz, 0, 0, 0, 0);
    return false;
 }
+
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+/* ── Panel refresh rate matching ──
+ *
+ * Some handheld bases let a program change the panel's refresh rate in place,
+ * through a sysfs folder (BaseOS, docs/14-panel-refresh-rate.md). The launcher
+ * names that folder in SPRUCE_PANEL_REFRESH_DIR; without it, none of this does
+ * anything. All values are in millihertz:
+ *   min_mhz, max_mhz  the rates a client may ask for
+ *   refresh_mhz       write a rate, or 0 for the panel's own; reads back the
+ *                     rate the panel really runs at
+ *
+ * The panel follows the core's exact rate, and video_refresh_rate follows the
+ * panel, so audio is resampled for the rate the frames really arrive at. A rate
+ * the panel can't do leaves both as they are without this.
+ */
+
+/* While a core's rate is on the panel: the user's video_refresh_rate, and the
+ * one standing in for it in the settings. Both 0 otherwise. */
+static float panel_refresh_user_hz = 0.0f;
+static float panel_refresh_live_hz = 0.0f;
+
+static bool panel_refresh_read(const char *dir, const char *node, int *mhz)
+{
+   char path[256];
+   char buf[32];
+   char *end   = NULL;
+   ssize_t len = -1;
+   long val;
+   int fd;
+
+   snprintf(path, sizeof(path), "%s/%s", dir, node);
+   if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0)
+      return false;
+   len = read(fd, buf, sizeof(buf) - 1);
+   close(fd);
+   if (len <= 0)
+      return false;
+   buf[len] = '\0';
+   val      = strtol(buf, &end, 10);
+   if (end == buf || val <= 0 || val > 1000000)
+      return false;
+   *mhz     = (int)val;
+   return true;
+}
+
+/* Every rate change goes through here: a base that does it another way (a mode
+ * switch, say) needs its case in this function and nowhere else.
+ * mhz 0 is the panel's own rate. On success, got is the rate it now runs at. */
+static bool panel_refresh_set(const char *dir, int mhz, int *got)
+{
+   char path[256];
+   char buf[32];
+   int len, fd;
+   bool ret;
+
+   snprintf(path, sizeof(path), "%s/refresh_mhz", dir);
+   if ((fd = open(path, O_WRONLY | O_CLOEXEC)) < 0)
+      return false;
+   len = snprintf(buf, sizeof(buf), "%d\n", mhz);
+   ret = write(fd, buf, len) == len; /* EBUSY on HDMI or with the panel off */
+   close(fd);
+   return ret && panel_refresh_read(dir, "refresh_mhz", got);
+}
+
+void video_panel_refresh_match(settings_t *settings, float core_fps)
+{
+   int lo, hi, got;
+   int want        = 0;
+   const char *why = NULL;
+   const char *dir = getenv("SPRUCE_PANEL_REFRESH_DIR");
+
+   if (!dir || !*dir)
+      return;
+
+   if (core_fps > 0.0f && core_fps < 1000.0f)
+      want         = (int)(core_fps * 1000.0f + 0.5f);
+
+   /* One core frame per refresh, with vsync as the only clock: anything else
+    * has its own idea of how frames and refreshes go together. */
+   if (!settings->bools.video_vsync)
+      why          = "vsync is off";
+   else if (settings->bools.vrr_runloop_enable)
+      why          = "Sync to Exact Content Framerate is on";
+   else if (  settings->uints.video_black_frame_insertion
+           || settings->uints.video_shader_subframes > 1
+           || settings->uints.video_swap_interval > 1)
+      why          = "a frame takes more than one refresh";
+   else if (  !panel_refresh_read(dir, "min_mhz", &lo)
+           || !panel_refresh_read(dir, "max_mhz", &hi))
+      why          = "the panel's limits can't be read";
+   else if (want < lo || want > hi)
+      why          = "out of the panel's range";
+   else if (!panel_refresh_set(dir, want, &got))
+      why          = "the panel can't be set now";
+
+   if (why)
+   {
+      RARCH_LOG("[Video] Panel refresh: core %.3f Hz, not matched: %s.\n",
+            core_fps, why);
+      video_panel_refresh_restore(settings);
+      return;
+   }
+
+   /* The user's, the first time and when they changed it since */
+   if (settings->floats.video_refresh_rate != panel_refresh_live_hz)
+      panel_refresh_user_hz            = settings->floats.video_refresh_rate;
+   panel_refresh_live_hz               = got / 1000.0f;
+   settings->floats.video_refresh_rate = panel_refresh_live_hz;
+   RARCH_LOG("[Video] Panel refresh: core %.3f Hz, panel %.3f Hz.\n",
+         core_fps, panel_refresh_live_hz);
+}
+
+void video_panel_refresh_restore(settings_t *settings)
+{
+   int got;
+   const char *dir = getenv("SPRUCE_PANEL_REFRESH_DIR");
+
+   if (panel_refresh_live_hz == 0.0f)
+      return;
+
+   if (dir && *dir && panel_refresh_set(dir, 0, &got))
+      RARCH_LOG("[Video] Panel refresh: back to %.3f Hz.\n", got / 1000.0f);
+   if (settings->floats.video_refresh_rate == panel_refresh_live_hz)
+      settings->floats.video_refresh_rate = panel_refresh_user_hz;
+   panel_refresh_user_hz = 0.0f;
+   panel_refresh_live_hz = 0.0f;
+}
+
+/* For saving settings: what to write for a float setting. For
+ * video_refresh_rate that is the user's, never the core's. */
+float video_panel_refresh_user_rate(const float *setting, float value)
+{
+   if (     panel_refresh_live_hz != 0.0f
+         && value   == panel_refresh_live_hz
+         && setting == &config_get_ptr()->floats.video_refresh_rate)
+      return panel_refresh_user_hz;
+   return value;
+}
+#endif
 
 void video_display_server_restore_refresh_rate(void)
 {

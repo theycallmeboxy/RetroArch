@@ -6698,6 +6698,9 @@ void runloop_event_deinit_core(void)
     * automatically in SET_SYSTEM_AV_INFO */
    if (video_st->video_refresh_rate_original)
       video_display_server_restore_refresh_rate();
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+   video_panel_refresh_restore(settings);
+#endif
 
    /* Recalibrate frame delay target */
    if (settings->bools.video_frame_delay_auto)

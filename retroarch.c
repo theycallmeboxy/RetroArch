@@ -1587,6 +1587,16 @@ static void driver_adjust_system_rates(
             audio_max_timing_skew, MAXIMUM_SWAP_INTERVAL) : 0;
 #endif
 
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+   /* The panel takes the core's rate, and all below follows the panel. The
+    * video driver is up by now: a mode set can undo the panel's rate. */
+   if (video_timing_changed)
+   {
+      video_panel_refresh_match(settings, (float)input_fps);
+      video_refresh_rate = settings->floats.video_refresh_rate;
+   }
+#endif
+
    /* Update video swap interval if automatic
     * switching is enabled */
    if (video_timing_changed)
@@ -11778,6 +11788,9 @@ static bool retroarch_main_quit_begin(void)
     * automatically in SET_SYSTEM_AV_INFO */
    if (video_st->video_refresh_rate_original)
       video_display_server_restore_refresh_rate();
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+   video_panel_refresh_restore(settings);
+#endif
 
 #if !defined(HAVE_DYNAMIC)
    {

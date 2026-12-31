@@ -36,6 +36,7 @@ The device lists are in [`spruce.mk`](spruce.mk).
 | `IGM_FILTER_BYPASS` | common | Video filter off while the in-game menu is open. Needs `IGM` |
 | `PORTRAIT_ROTATION` | common | Whole UI turned by Video Rotation, for portrait panels (gl2, mali_fbdev, ozone) |
 | `SYSFS_RUMBLE` | common | Rumble through sysfs when the joypad driver has none |
+| `PANEL_REFRESH` | common | Panel run at the core's own refresh rate, on a base that allows it. See [below](#panel-refresh-rate) |
 | `SDL_TOUCH` | common | Touch screen as the mouse in the SDL2 input driver |
 | `A133_VULKAN` | a133p | Display mode choice and swapchain reuse for `khr_display` |
 | `SDL_SKIP_MIYOO_PAD` | a30 | MIYOO Pad1 opened as a joystick, not as an Xbox 360 pad |
@@ -59,6 +60,26 @@ in-game menu, and is set along with the device.
 The rest of the Miyoo Mini port (its video, audio and joypad drivers, extra
 video filters, NEON scalers) is behind `MIYOOMINI`, which
 `Makefile.miyoomini` defines.
+
+### Panel refresh rate
+
+`PANEL_REFRESH` does nothing until the launcher names the base's refresh rate
+folder:
+
+    export SPRUCE_PANEL_REFRESH_DIR=/sys/kernel/baseos_panel
+
+The folder is the interface that BaseOS documents in
+[14-panel-refresh-rate.md](https://github.com/pvaibhav/BaseOS/blob/main/docs/14-panel-refresh-rate.md).
+RetroArch uses `min_mhz`, `max_mhz` and `refresh_mhz`.
+
+RetroArch sets the panel when a core starts or changes its rate, and puts it
+back when the core is unloaded and on quit. The launcher has the rest: put the
+panel back after RetroArch is gone, in case it crashed (write 0 to
+`refresh_mhz`), and write the rate again after sleep if the base drops it.
+
+The panel stays as it is with vsync off, "Sync to Exact Content Framerate" on,
+black frame insertion, shader subframes, a swap interval above 1, or a core rate
+that the panel can't do. The log says which: look for `Panel refresh:`.
 
 ## Building for release
 

@@ -74,6 +74,9 @@
 #include "audio/audio_driver.h"
 #include "record/record_driver.h"
 #include "gfx/gfx_animation.h"
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+#include "gfx/video_driver.h"
+#endif
 
 #include "tasks/task_content.h"
 
@@ -11984,14 +11987,27 @@ bool config_save_file(const char *path)
          {
             const float *def = (const float*)config_row_twin(
                   settings, defaults, float_settings[i].ptr);
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+            /* The user's refresh rate, not the core's */
+            float value      = video_panel_refresh_user_rate(
+                  float_settings[i].ptr, *float_settings[i].ptr);
+#endif
             /* In minimal mode, only save if value differs from default */
             if (   !minimal
                 || !def
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+                || value != *def)
+#else
                 || *float_settings[i].ptr != *def)
+#endif
             {
                config_set_float(conf,
                      float_settings[i].ident,
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+                     value);
+#else
                      *float_settings[i].ptr);
+#endif
             }
             else
             {
@@ -13263,12 +13279,24 @@ int8_t config_save_overrides(enum override_type type,
          const struct config_float_setting *row = &rows->floats[i];
          const float *base = (const float*)config_row_twin(
                overrides, settings, row->ptr);
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+         /* The user's refresh rate, not the core's */
+         float value = video_panel_refresh_user_rate(row->ptr, *row->ptr);
+#endif
          if (!base)
             continue;
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+         if (*base != value)
+#else
          if (*base != *row->ptr)
+#endif
          {
             config_set_float(conf, row->ident,
+#if defined(HAVE_SPRUCE_PANEL_REFRESH) && defined(__linux__)
+                  value);
+#else
                   *row->ptr);
+#endif
             RARCH_DBG("[Override] %s = \"%f\"\n",
                   row->ident, *row->ptr);
          }
